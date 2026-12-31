@@ -63,6 +63,13 @@ jobs:
           ref: ${{ steps.i18n.outputs.rev }}
           path: craft-i18n
           persist-credentials: false
+      # The fonts many UI tests draw with, at the commit upstream's ci.yml pins (`craft-fonts-ref`).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: cc9269cd8d8258785dac603fba3122e5d2556795
+          path: craft-fonts
+          persist-credentials: false
       - name: Install the build dependencies
         run: |
           sudo apt-get update
@@ -83,4 +90,6 @@ jobs:
         env:
           CRAFT_I18N_DIR: ${{ github.workspace }}/craft-i18n
           CRAFT_I18N_REQUIRED: "1"
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
         run: ${{ matrix.run }}
