@@ -188,6 +188,13 @@ pub fn io_warnings(app: &mut PhotocraftApp, what: &str, warnings: &[String]) {
     post(app, title, warnings.to_vec(), Tone::Neutral, None);
 }
 
+/// What to say of a file handed to the application that hosts this one, if one does: only sent, as that application
+/// says itself whether and where it stored the file.
+pub(crate) fn sent_to_host(app: &PhotocraftApp, name: &str) -> Option<String> {
+    let host = app.services.export_destination.as_ref()?;
+    Some(crate::i18n::fmt(tl!("Sent {name} to {app}"), &[("name", name), ("app", host)]))
+}
+
 /// Report the files a folder run (Batch, Image Processor, …) could not process, one line each:
 /// the status bar shows the first as an error, and a notice titled with how many failed lists
 /// them all until dismissed (#10682).

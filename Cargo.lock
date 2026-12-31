@@ -2971,6 +2971,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-web-host"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=85407fa6e7196f6c7801171c27ee1480f381585f#85407fa6e7196f6c7801171c27ee1480f381585f"
+dependencies = [
+ "craft-host",
+ "craft-platform",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "craft-webp"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=85407fa6e7196f6c7801171c27ee1480f381585f#85407fa6e7196f6c7801171c27ee1480f381585f"
@@ -7653,6 +7665,7 @@ version = "0.26.0"
 dependencies = [
  "craft-image-codecs",
  "craft-psd",
+ "craft-web-host",
  "eframe",
  "egui",
  "js-sys",

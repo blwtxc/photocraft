@@ -251,9 +251,13 @@ fn japanese_rows_enabled(app: &PhotocraftApp, id: &str) -> Option<bool> {
 }
 
 /// Keep picker enablement testable with the engine's native filesystem check disabled.
-pub(super) fn is_enabled_with_engine(app: &PhotocraftApp, id: &str, engine_enabled: impl FnOnce() -> bool) -> Option<bool> {
+pub(crate) fn is_enabled_with_engine(app: &PhotocraftApp, id: &str, engine_enabled: impl FnOnce() -> bool) -> Option<bool> {
     if let Some(on) = japanese_form_enabled(app, id) {
         return Some(on && engine_enabled());
+    }
+    // Where a page keeps the files, the copy goes to it: the engine's own command needs a file system, this one doesn't.
+    if id == "file.saveACopy" && app.services.export_destination.is_some() {
+        return Some(app.session.active().is_some() && app.services.export.is_some());
     }
     if let Some(key) = id.strip_prefix("view.show.")
         && (handles(id) || matches!(key, "grid" | "guides" | "showExtrasOptions"))

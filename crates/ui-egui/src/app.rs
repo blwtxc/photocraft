@@ -308,6 +308,8 @@ impl PhotocraftApp {
             convert_smart_reply: None,
             held_insert_menu: None,
             allow_close: false,
+            save_as_asked: false,
+            unanswered_saves: Vec::new(),
             framework,
             file_dialog: None,
             tiff_remembered: Default::default(),

@@ -378,6 +378,33 @@ pub(crate) fn saved_revision_after_write(confirmed: bool, written: u64, previous
     if confirmed { written } else { previous }
 }
 
+/// Which command a document's file is written for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocumentWriteKind {
+    /// File › Save: the document's own file, or the first file of a document that has none.
+    Save,
+    /// File › Save As: a new file, which the document becomes, also under the name it already has.
+    SaveAs,
+    /// A copy: the document keeps its own file and its unsaved changes.
+    Copy,
+}
+
+/// A document's file on its way to [`Services::write_document`].
+pub struct DocumentWrite<'a> {
+    pub doc: photocraft_doc::DocId,
+    /// The revision the bytes hold, for [`crate::PhotocraftApp::confirm_saved`].
+    pub revision: u64,
+    pub path: &'a str,
+    pub bytes: &'a [u8],
+    pub kind: DocumentWriteKind,
+}
+
+/// Writes a document's file, knowing which document it is and which command asked.
+pub type WriteDocumentFn = Box<dyn FnMut(DocumentWrite<'_>) -> Result<(), String>>;
+
+/// Hears about a file that couldn't be opened: its name and the message shown.
+pub type OpenFailedFn = Box<dyn FnMut(&str, &str)>;
+
 /// Who a finished save serves.
 #[derive(Clone, Copy)]
 pub(crate) enum SaveKind {
@@ -676,6 +703,18 @@ pub struct Services {
     /// cancel and which reports nothing back), so a save through it names the document but
     /// leaves its changes unsaved and the leave-page guard armed (#4962).
     pub write_unconfirmed: bool,
+    /// Writes the files of File › Save, Save As and their copies instead of `write`, for a platform that has to tell
+    /// them from exports (a page that hosts the web build); every other file still goes to `write`.
+    pub write_document: Option<WriteDocumentFn>,
+    /// Each write through `write_document` is answered later, with [`crate::PhotocraftApp::confirm_saved`] or
+    /// [`crate::PhotocraftApp::save_not_confirmed`]. Only with `write_unconfirmed`: a document closed with Save then
+    /// waits for the answer instead of counting the unconfirmed write as saved.
+    pub write_answered: bool,
+    /// Where exports go when the platform keeps them itself instead of a file system or a browser download: the name
+    /// of the application hosting the web build. The Export menu and the status line name it.
+    pub export_destination: Option<String>,
+    /// Told about each file that couldn't be opened, beside the message the user gets.
+    pub open_failed: Option<OpenFailedFn>,
     /// Encode and write in one step on a worker thread, so a large save doesn't freeze the
     /// window (#2017). With background jobs on, saves use it instead of `export` and `write`.
     pub save_file: Option<SaveFileFn>,

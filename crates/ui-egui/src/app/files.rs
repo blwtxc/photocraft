@@ -21,6 +21,10 @@ impl PhotocraftApp {
     /// (#4400), so the time is that of the last open or save, which keeps the column in the
     /// list's order.
     pub fn push_recent(&mut self, path: &str) {
+        // The files of the page hosting the app: their names open nothing from here.
+        if self.services.write_document.is_some() {
+            return;
+        }
         let cap = self.recent_cap();
         let opened = chrono::Utc::now().timestamp();
         let mut r = self.session.prefs().file_handling.recent_files.clone();
@@ -105,6 +109,33 @@ impl PhotocraftApp {
     /// remembers the path. Brush and gradient files go to the preset libraries instead.
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<Vec<String>, String> {
         self.open_bytes_from(name, bytes, None)
+    }
+
+    /// [`Self::open_bytes`] for a file the page hosting the app sent: `name` is the document's own file, so File › Save
+    /// writes it back under that name instead of asking for one.
+    pub fn open_host_file(&mut self, name: &str, bytes: &[u8]) -> Result<Vec<String>, String> {
+        self.open_bytes_from(name, bytes, Some(name))
+    }
+
+    /// The writer stored the file of `doc` as it was at `revision` ([`crate::DocumentWrite`]): the document is saved up
+    /// to there, changes made since stay unsaved, and a close waiting for this save goes on.
+    pub fn confirm_saved(&mut self, ctx: &egui::Context, doc: DocId, revision: u64) {
+        self.unanswered_saves.retain(|waiting| *waiting != doc);
+        // Closed meanwhile: nothing left to record.
+        let Some(st) = self.session.document_mut(doc) else { return };
+        st.saved_revision = revision;
+        let name = st.path.clone().unwrap_or_else(|| st.doc.name.clone());
+        self.ui.status = crate::i18n::fmt(tl!("Saved {name}"), &[("name", &name)]);
+        self.ui.status_error = false;
+        crate::discard_ui::saved_document(self, ctx, doc);
+    }
+
+    /// The writer hasn't said that it stored `doc` as `name`: the document keeps its unsaved changes, the user is told,
+    /// and a close waiting for this save asks again. The answer may still come ([`Self::confirm_saved`]).
+    pub fn save_not_confirmed(&mut self, doc: DocId, name: &str) {
+        self.unanswered_saves.retain(|waiting| *waiting != doc);
+        let template = "{name} may not have been saved: no confirmation arrived. Your changes are still open here; save again to retry.";
+        notices::error(self, crate::i18n::fmt(tl!(template), &[("name", name)]));
     }
 
     /// [`Self::open_bytes`] for a file read from `path` (File › Save writes back there; it goes
@@ -299,6 +330,7 @@ impl PhotocraftApp {
         if self.save_options_open() {
             return Err(SAVE_OPTIONS_OPEN.into());
         }
+        self.save_as_asked = !(plain_save || from_save);
         // Edit Contents documents save back into their smart object.
         if path.is_none() && self.session.is_enabled("layer.smartObjects.saveContents") {
             crate::vector_ui::save_draft(self)?;
@@ -457,6 +489,7 @@ impl PhotocraftApp {
         if self.save_options_open() {
             return Err(SAVE_OPTIONS_OPEN.into());
         }
+        self.save_as_asked = false;
         if let Some(pdf) = &choices.pdf {
             pdf.check_own_file(&path)?;
         }
@@ -481,6 +514,7 @@ impl PhotocraftApp {
         if self.save_options_open() {
             return Err(SAVE_OPTIONS_OPEN.into());
         }
+        self.save_as_asked = false;
         if choices.tga_bits.is_none() && targa_options_ui::wants_prompt(self, &path) {
             let copy = self.saves_copy(&path, None)?;
             targa_options_ui::park(self, path.clone(), copy, "file.save")?;
@@ -633,6 +667,7 @@ impl PhotocraftApp {
         if id == crate::export_dialog::COMMAND {
             return crate::export_dialog::replay(self, params);
         }
+        self.save_as_asked = id == "file.saveAs";
         // Every save below puts the path being drawn into the document for the file to hold (#33131), after the
         // refusals that drawing can't change.
         let mut choices = FormatChoices::from_step(params, id)?;
@@ -870,8 +905,20 @@ impl PhotocraftApp {
         let merged = Self::written_merged_image(settings, &st.doc);
         let export = self.services.export.as_ref().ok_or("no exporter configured")?;
         let (bytes, warnings) = export(&st.doc, &path, settings)?;
-        let write = self.services.write.as_mut().ok_or("no writer configured")?;
-        write(&path, &bytes)?;
+        if let Some(write) = self.services.write_document.as_mut() {
+            let kind = match (copy, self.save_as_asked) {
+                (true, _) => crate::DocumentWriteKind::Copy,
+                (false, true) => crate::DocumentWriteKind::SaveAs,
+                (false, false) => crate::DocumentWriteKind::Save,
+            };
+            write(crate::DocumentWrite { doc, revision: written, path: &path, bytes: &bytes, kind })?;
+        } else {
+            let write = self.services.write.as_mut().ok_or("no writer configured")?;
+            write(&path, &bytes)?;
+        }
+        if self.services.write_answered && !copy && !self.unanswered_saves.contains(&doc) {
+            self.unanswered_saves.push(doc);
+        }
         let revision = saved_revision_after_write(!self.services.write_unconfirmed, written, previous);
         self.note_merged_image(doc, &path, None, merged, copy, false);
         self.saved(doc, revision, &path, &warnings, copy);
@@ -1015,7 +1062,12 @@ impl PhotocraftApp {
                 (false, holds)
             }
         };
-        self.ui.status = crate::i18n::fmt(tl!("Saved {name}"), &[("name", path)]);
+        self.ui.status = match &self.services.export_destination {
+            // Written once the platform says so ([`Self::confirm_saved`]).
+            _ if self.services.write_answered && !copy => crate::i18n::fmt(tl!("Saving {name}…"), &[("name", path)]),
+            Some(host) if copy => crate::i18n::fmt(tl!("Sent {name} to {app}"), &[("name", path), ("app", host)]),
+            _ => crate::i18n::fmt(tl!("Saved {name}"), &[("name", path)]),
+        };
         // Saved, so its earlier file is no question any more.
         if !copy
             && arm
