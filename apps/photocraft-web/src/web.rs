@@ -86,6 +86,8 @@ pub fn start() {
                 (None, bridge, Vec::new())
             }
         };
+        // Before the app starts, so a start that fails is reported too.
+        let bridge = crate::host::Bridge::connect(&canvas, &q);
         let find_bindings = Rc::new(Cell::new(FindBindings::default()));
         options = listen_for_search(&canvas, find_bindings.clone(), options);
         let pen_target = canvas.clone();
@@ -94,7 +96,8 @@ pub fn start() {
         // still runs (a panic aborts the module).
         keep_panic_message();
         // Before the app is built: a trap while building it shows the stopped message too.
-        listen_for_trap();
+        listen_for_trap(bridge.clone());
+        let shell_bridge = bridge.clone();
         let result = runner
             .start(
                 canvas,
@@ -113,6 +116,11 @@ pub fn start() {
                     let clipboard = type_clipboard::Browser::listen();
                     let pasted = clipboard.pasted.clone();
                     services.type_clipboard = Some(Box::new(clipboard));
+                    let calls = shell_bridge.as_ref().map(|bridge| {
+                        bridge.serve(&mut services);
+                        bridge.set_context(cc.egui_ctx.clone());
+                        crate::api::Calls::install(cc.egui_ctx.clone())
+                    });
                     let mut initial = Some(load_initial_preferences(&presets, database.is_some() && !session.actions().list.actions().is_empty()));
                     services.load_prefs = Some(Box::new(move || initial.take().unwrap_or_else(stored_preferences)));
                     let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), session, services);
@@ -135,7 +143,10 @@ pub fn start() {
                         app.set_wgpu(rs);
                     }
                     let unsaved = Arc::new(AtomicBool::new(false));
-                    guard_unload(unsaved.clone());
+                    // A host asks before it closes its frame; the browser's question would come on top.
+                    if shell_bridge.is_none() {
+                        guard_unload(unsaved.clone());
+                    }
                     Ok(Box::new(WebShell {
                         pasted,
                         app,
@@ -150,10 +161,18 @@ pub fn start() {
                         actions_revision,
                         prefs_revision: None,
                         find_bindings,
+                        bridge: shell_bridge,
+                        calls,
                     }))
                 }),
             )
             .await;
+        if let Some(bridge) = &bridge {
+            match &result {
+                Ok(()) => bridge.post_ready(),
+                Err(e) => bridge.post_failed(&format!("PhotoCraft failed to start: {e:?}")),
+            }
+        }
         if let Some(el) = document.get_element_by_id("photocraft_loading") {
             match result {
                 Ok(()) => el.remove(),
@@ -316,14 +335,15 @@ fn keep_panic_message() {
 /// a trap as an uncaught `WebAssembly.RuntimeError` (the `error` event) or, inside a spawned
 /// future, an unhandled rejection. The module may be mid-call and its runner still borrowed, so
 /// the handler touches no app state: it sets [`STOPPED`] and the element, nothing more.
-fn listen_for_trap() {
+fn listen_for_trap(bridge: Option<crate::host::Bridge>) {
     use wasm_bindgen::closure::Closure;
     let Some(window) = web_sys::window() else { return };
+    let rejections = bridge.clone();
     let on_error = Closure::<dyn FnMut(web_sys::ErrorEvent)>::new(move |e: web_sys::ErrorEvent| {
         let error = e.error();
         let (name, message) = error_parts(&error, &e.message());
         if crate::diagnostics::is_trap(&name, &message) {
-            show_stopped(&message);
+            show_stopped(&message, bridge.as_ref());
         }
     });
     if window.add_event_listener_with_callback("error", on_error.as_ref().unchecked_ref()).is_ok() {
@@ -332,7 +352,7 @@ fn listen_for_trap() {
     let on_rejection = Closure::<dyn FnMut(web_sys::PromiseRejectionEvent)>::new(move |e: web_sys::PromiseRejectionEvent| {
         let (name, message) = error_parts(&e.reason(), "");
         if crate::diagnostics::is_trap(&name, &message) {
-            show_stopped(&message);
+            show_stopped(&message, rejections.as_ref());
         }
     });
     if window.add_event_listener_with_callback("unhandledrejection", on_rejection.as_ref().unchecked_ref()).is_ok() {
@@ -350,9 +370,12 @@ fn error_parts(value: &wasm_bindgen::JsValue, fallback: &str) -> (String, String
 }
 
 /// Reveals `#photocraft_stopped` with the cause. Does as little as possible.
-fn show_stopped(trap_message: &str) {
-    STOPPED.store(true, Ordering::Relaxed);
+fn show_stopped(trap_message: &str, bridge: Option<&crate::host::Bridge>) {
+    let first = !STOPPED.swap(true, Ordering::Relaxed);
     let detail = crate::diagnostics::detail(crate::diagnostics::take_panic().as_deref(), trap_message);
+    if first && let Some(bridge) = bridge {
+        bridge.post_failed(&format!("PhotoCraft stopped: {detail}"));
+    }
     let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
     if let Some(el) = document.get_element_by_id("photocraft_stopped_detail") {
         el.set_text_content(Some(&detail));
@@ -454,6 +477,9 @@ struct WebShell {
     find_bindings: Rc<Cell<FindBindings>>,
     /// The interface language whose served script font was last asked for.
     ui_language: &'static str,
+    /// The page hosting the app, if one does, and its calls to `window.photocraft`.
+    bridge: Option<crate::host::Bridge>,
+    calls: Option<crate::api::Calls>,
 }
 
 impl WebShell {
@@ -593,6 +619,12 @@ impl eframe::App for WebShell {
             });
         }
         self.serve_fonts(ctx);
+        if let Some(bridge) = &self.bridge {
+            bridge.before_frame(&mut self.app, ctx);
+        }
+        if let Some(calls) = &self.calls {
+            calls.answer(&mut self.app, ctx);
+        }
         self.app.logic_frame(ctx, frame);
         self.save_presets(ctx);
     }
@@ -642,6 +674,9 @@ impl eframe::App for WebShell {
         }
         self.app.ui_frame(ui, frame);
         self.save_presets(ui.ctx());
+        if let Some(bridge) = &self.bridge {
+            bridge.after_frame(&self.app);
+        }
     }
 }
 

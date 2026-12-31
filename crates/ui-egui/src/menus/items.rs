@@ -561,8 +561,21 @@ fn name_transform_submenu(path: &mut [String], title: &str) {
     }
 }
 
+/// Renames File › Export in a menu path to say where its files go, when the page hosting the app keeps them
+/// ([`crate::Services::export_destination`]).
+fn name_export_submenu(app: &PhotocraftApp, path: &mut [String]) {
+    if let Some(host) = &app.services.export_destination
+        && let [top, submenu, ..] = path
+        && top == "File"
+        && submenu == "Export"
+    {
+        *submenu = crate::i18n::fmt(tl!("Export to {app}"), &[("app", host)]);
+    }
+}
+
 /// `path`, by the catalogue's titles, as [`menu_rows`] names it now (#16902).
 pub(super) fn shown_path(app: &PhotocraftApp, mut path: Vec<String>) -> Vec<String> {
+    name_export_submenu(app, &mut path);
     if let Some((_, title)) = transform_names(app) {
         name_transform_submenu(&mut path, title);
     }
@@ -655,6 +668,11 @@ pub fn menu_rows(app: &PhotocraftApp) -> Vec<Row> {
                 row.label = label.into();
             }
             name_transform_submenu(&mut row.path, title);
+        }
+    }
+    if app.services.export_destination.is_some() {
+        for row in &mut rows {
+            name_export_submenu(app, &mut row.path);
         }
     }
     name_last_filter_row(app, &mut rows);

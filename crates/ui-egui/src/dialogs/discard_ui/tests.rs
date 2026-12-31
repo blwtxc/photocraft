@@ -803,6 +803,32 @@ fn saving_from_the_prompt_closes_after_an_unconfirmed_write() {
     assert!(h.state().session.documents().is_empty(), "closed after one write");
 }
 
+/// A platform that answers each save later (a page hosting the app): the document stays open, without the question
+/// coming back, until the answer; without one, the question returns.
+#[test]
+fn saving_from_the_prompt_waits_for_the_platforms_answer() {
+    let mut app = app_with_docs(1);
+    make_dirty(&mut app, 0);
+    app.session.active_mut().unwrap().path = Some("kept.psd".into());
+    app.services.write_unconfirmed = true;
+    app.services.write_answered = true;
+    app.services.export = Some(Box::new(|_: &photocraft_doc::Document, _: &str, _: &crate::ExportSettings| Ok((b"out".to_vec(), Vec::new()))));
+    app.services.write_document = Some(Box::new(|_: crate::DocumentWrite<'_>| Ok(())));
+    let (doc, revision) = (doc_id(&app, 0), app.session.documents()[0].revision);
+    let mut h = prompt_for(app, "file.close", craft::host::target::Os::Windows);
+    answer(&mut h, "save", false);
+    h.run_steps(3);
+    assert!(!question_open(&h), "nothing to ask while the save is on its way");
+    assert_eq!(h.state().session.documents().len(), 1, "not closed before it is stored");
+    h.state_mut().save_not_confirmed(doc, "kept.psd");
+    h.run_steps(3);
+    assert_eq!(docs_left(&h), Some(1), "still asked about");
+    let ctx = h.ctx.clone();
+    h.state_mut().confirm_saved(&ctx, doc, revision);
+    h.run_steps(3);
+    assert!(h.state().session.documents().is_empty(), "closed once it is stored");
+}
+
 /// A download that only copies the document (no flat file stores Content Credentials that are on) does not save it:
 /// the prompt asks again, also when the format asks for its options first.
 #[test]
