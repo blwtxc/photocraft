@@ -77,25 +77,20 @@ pub fn credits() -> Credits {
     Credits::new(people, models, TOTAL_COMMITS)
 }
 
-/// The About tab's contents: name, blurb, version, the community button and the project links.
+/// The About tab's contents: name, blurb, version, and the project links.
 pub fn about_info(_app: &PhotocraftApp) -> AboutInfo {
     about_info_for(crate::os_window::identity(), photocraft_engine::build_info::long_version(), photocraft_engine::build_info::git_sha())
 }
 
 fn about_info_for(identity: crate::os_window::LaunchIdentity, version: String, commit: Option<&str>) -> AboutInfo {
     let nightly = identity == crate::os_window::LaunchIdentity::NightlyV1;
-    let mut links = vec![
-        AboutLink::new(tl!("PhotoCraft website"), crate::links::APP_PAGE),
-        AboutLink::new(tl!("GitHub"), crate::links::GITHUB),
-        AboutLink::new(tl!("ArtCraft"), crate::links::ARTCRAFT_WEBSITE),
-    ];
+    let mut links = vec![AboutLink::new(tl!("PhotoCraft website"), crate::links::APP_PAGE), AboutLink::new(tl!("GitHub"), crate::links::GITHUB)];
     if nightly {
         // Opens only after a user click. No diagnostics, paths or documents are sent automatically.
         links.push(AboutLink::new(tl!("Report a problem"), crate::links::ISSUES));
     }
     let version = if nightly { nightly_about_version(&version, commit) } else { version };
-    AboutInfo::new(crate::os_window::name_for(identity), tl!("PhotoCraft — an open-source, native image editor written in Rust."), version)
-        .community(AboutLink::new(tl!("Join us on Discord"), crate::links::DISCORD))
+    AboutInfo::new(crate::os_window::name_for(identity), tl!("An unofficial, modified version, based on PhotoCraft by the ArtCraft team."), version)
         .links(links)
         .built_with("egui · wgpu · photocraft-engine")
 }
@@ -140,11 +135,7 @@ mod nightly_about_tests {
         let expected = AboutInfo::new("PhotoCraft", "", "0.23.1 (dev build)".to_owned());
         assert_eq!(info.app_name, expected.app_name);
         assert_eq!(info.version, expected.version);
-        assert_eq!(
-            info.links.iter().map(|link| link.url.as_str()).collect::<Vec<_>>(),
-            [crate::links::APP_PAGE, crate::links::GITHUB, crate::links::ARTCRAFT_WEBSITE]
-        );
-        assert_eq!(info.community.unwrap().url, crate::links::DISCORD);
+        assert_eq!(info.links.iter().map(|link| link.url.as_str()).collect::<Vec<_>>(), [crate::links::APP_PAGE, crate::links::GITHUB]);
     }
 
     #[test]
@@ -155,9 +146,8 @@ mod nightly_about_tests {
         let expected = AboutInfo::new("PhotoCraft Nightly", "", nightly_about_version(version, Some(commit)));
         assert_eq!(info.app_name, expected.app_name);
         assert_eq!(info.version, expected.version);
-        assert_eq!(info.links.len(), 4);
+        assert_eq!(info.links.len(), 3);
         assert_eq!(info.links.last().unwrap().url, crate::links::ISSUES);
-        assert_eq!(info.community.unwrap().url, crate::links::DISCORD);
     }
 
     #[test]
