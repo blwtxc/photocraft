@@ -3099,11 +3099,18 @@ pub(crate) fn write_copy_with(app: &mut PhotocraftApp, doc: &photocraft_doc::Doc
         st.copied_to(path, doc.canvas_state);
     }
     let template = "Saved a copy as {path}";
-    app.ui.status = crate::i18n::fmt(tl!(template), &[("path", path)]);
+    app.ui.status = sent_to_host(app, path).unwrap_or_else(|| crate::i18n::fmt(tl!(template), &[("path", path)]));
     app.ui.status_error = false;
     let what = crate::i18n::fmt(tl!(template), &[("path", &crate::file_open::display_name(path))]);
     crate::notices::io_warnings(app, &what, &warnings);
     Ok(json!({"path": path, "warnings": warnings}))
+}
+
+/// The status line for a file handed to the application that hosts this one, if one does: only sent, as that
+/// application says itself whether and where it stored the file.
+fn sent_to_host(app: &PhotocraftApp, path: &str) -> Option<String> {
+    let host = app.services.export_destination.as_ref()?;
+    Some(crate::i18n::fmt(tl!("Sent {name} to {app}"), &[("name", path), ("app", host)]))
 }
 
 /// Layer › Smart Objects › Export Contents: saves the contents file under its own name by default. It asks the
@@ -3121,7 +3128,7 @@ fn export_contents(app: &mut PhotocraftApp, params: &Value) -> Result<Value, Str
         let write = app.services.write.as_mut().ok_or("no writer configured")?;
         write(&path, &bytes)?;
         let template = "Exported contents to {path}";
-        app.ui.status = crate::i18n::fmt(tl!(template), &[("path", &path)]);
+        app.ui.status = sent_to_host(app, &path).unwrap_or_else(|| crate::i18n::fmt(tl!(template), &[("path", &path)]));
         app.ui.status_error = false;
         Ok(json!({"path": path, "fileName": name, "bytes": bytes.len()}))
     })

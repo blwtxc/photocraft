@@ -56,6 +56,11 @@ fn file(name: &str) -> Vec<u8> {
     photocraft_io::export(&app.session.active().unwrap().doc, name, &Default::default()).unwrap().bytes
 }
 
+/// A change to the document, made as from the menu. Without a name New Layer would only open its dialog.
+fn add_layer(app: &mut PhotocraftApp) {
+    run(app, "layer.new.layer", json!({"name": "Added"}));
+}
+
 fn run(app: &mut PhotocraftApp, id: &str, params: Value) {
     let ctx = app.ctx().clone();
     menus::invoke(app, &ctx, id, params).unwrap();
@@ -66,14 +71,14 @@ fn a_save_is_confirmed_by_the_page_and_keeps_later_edits_unsaved() {
     let (mut app, page) = hosted("art.psd", &file("art.psd"));
     let ctx = app.ctx().clone();
     assert!(!app.has_unsaved_work(), "as the page sent it");
-    run(&mut app, "layer.new.layer", json!({}));
+    add_layer(&mut app);
     run(&mut app, "file.save", json!({}));
     let (kind, name, revision) = page.borrow().documents[0].clone();
     assert_eq!((kind, name.as_str()), (DocumentWriteKind::Save, "art.psd"), "saved over the page's file without asking for a name");
     assert!(app.has_unsaved_work(), "handed over is not stored");
 
     let doc = app.session.active().unwrap().doc.id;
-    run(&mut app, "layer.new.layer", json!({}));
+    add_layer(&mut app);
     app.confirm_saved(&ctx, doc, revision);
     assert!(app.has_unsaved_work(), "the layer added since isn't in the stored file");
     run(&mut app, "file.save", json!({}));
@@ -83,19 +88,30 @@ fn a_save_is_confirmed_by_the_page_and_keeps_later_edits_unsaved() {
 }
 
 #[test]
-fn the_page_can_tell_save_as_and_copies_from_a_save() {
+fn the_page_can_tell_save_as_from_a_save() {
     let (mut app, page) = hosted("art.psd", &file("art.psd"));
-    run(&mut app, "file.saveACopy", json!({"path": "copy.psd"}));
     run(&mut app, "file.saveAs", json!({"path": "art.psd"}));
     run(&mut app, "file.save", json!({}));
     let kinds: Vec<_> = page.borrow().documents.iter().map(|(kind, ..)| *kind).collect();
-    assert_eq!(kinds, [DocumentWriteKind::Copy, DocumentWriteKind::SaveAs, DocumentWriteKind::Save], "Save As under the document's own name too");
+    assert_eq!(kinds, [DocumentWriteKind::SaveAs, DocumentWriteKind::Save], "Save As under the document's own name too");
+}
+
+#[test]
+fn save_a_copy_reaches_the_page_as_an_export() {
+    let (mut app, page) = hosted("art.psd", &file("art.psd"));
+    add_layer(&mut app);
+    app.replay_save("file.saveACopy", &json!({"path": "copy.psd"})).unwrap();
+    assert_eq!(page.borrow().exports, ["copy.psd"]);
+    assert!(page.borrow().documents.is_empty());
+    assert!(app.ui.status.contains("Shelf"), "sent, not stored yet: {}", app.ui.status);
+    assert_eq!(app.session.active().unwrap().path.as_deref(), Some("art.psd"));
+    assert!(app.has_unsaved_work(), "a copy saves nothing");
 }
 
 #[test]
 fn an_export_is_no_document_write_and_names_the_page() {
     let (mut app, page) = hosted("art.psd", &file("art.psd"));
-    run(&mut app, "layer.new.layer", json!({}));
+    add_layer(&mut app);
     crate::export_dialog::replay(&mut app, &json!({"path": "art.png", "format": "png"})).unwrap();
     assert_eq!(page.borrow().exports, ["art.png"]);
     assert!(page.borrow().documents.is_empty());
@@ -106,7 +122,8 @@ fn an_export_is_no_document_write_and_names_the_page() {
 
 #[test]
 fn the_export_menu_names_the_page_only_when_one_keeps_the_files() {
-    let submenu = |app: &PhotocraftApp| menus::menu_rows(app).into_iter().find(|row| row.command.id == "file.export.exportAs").map(|row| row.path[1].clone()).unwrap();
+    let submenu =
+        |app: &PhotocraftApp| menus::menu_rows(app).into_iter().find(|row| row.command.id == "file.export.exportAs").map(|row| row.path[1].clone()).unwrap();
     let (mut app, _) = hosted("art.psd", &file("art.psd"));
     assert!(submenu(&app).contains("Shelf"));
     app.services.export_destination = None;
