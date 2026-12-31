@@ -1,0 +1,63 @@
+name: Limedoc check
+
+# Tests and lints what the Limedoc host mode changes. Started by hand: the UI crate's test
+# binary needs more memory to compile than a small machine has.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: limedoc-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: test
+            run: cargo test --locked -p photocraft-web -p photocraft-ui-egui
+          - name: lint
+            run: |
+              cargo clippy --locked -p photocraft-web -p photocraft-ui-egui --all-targets -- -D warnings
+              cargo xtask layers
+              cargo xtask panel-commands
+          - name: wasm
+            run: cargo xtask wasm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read craft-i18n.rev
+        id: i18n
+        run: echo "rev=$(tr -d '[:space:]' < craft-i18n.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ steps.i18n.outputs.rev }}
+          path: craft-i18n
+          persist-credentials: false
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libgtk-3-dev mesa-vulkan-drivers libvulkan1
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+      - name: ${{ matrix.name }}
+        env:
+          CRAFT_I18N_DIR: ${{ github.workspace }}/craft-i18n
+          CRAFT_I18N_REQUIRED: "1"
+        run: ${{ matrix.run }}

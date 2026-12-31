@@ -1,0 +1,80 @@
+name: Limedoc web build
+
+# Builds the browser zip of this unofficial version, for Limedoc's ArtCraft plug-in. It only
+# uploads the zip and its sha256 as an artifact; publishing a release stays a manual step.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version of the zip, e.g. 0.25.0-limedoc.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: limedoc-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: build the web zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PHOTOCRAFT_VERSION: ${{ inputs.version }}
+      TRUNK_VERSION: 0.21.14
+      TRUNK_SHA256: f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The plug-in compares this version with the one the app reports, so it has to belong to
+      # the sources it is built from.
+      - name: Check the version
+        run: |
+          base=$(awk '/^\[/{p=($0=="[workspace.package]")} p && $1=="version"{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+          if ! [[ "$PHOTOCRAFT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-limedoc\.[0-9]+$ && "${PHOTOCRAFT_VERSION%-limedoc.*}" == "$base" ]]; then
+            echo "::error::expected $base-limedoc.<n>, got '$PHOTOCRAFT_VERSION'"
+            exit 1
+          fi
+
+      # Required: without the translations the app would be built in English only.
+      - name: Read craft-i18n.rev
+        id: i18n
+        run: echo "rev=$(tr -d '[:space:]' < craft-i18n.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ steps.i18n.outputs.rev }}
+          path: craft-i18n
+          persist-credentials: false
+
+      # rustup reads the toolchain and the wasm target from rust-toolchain.toml.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+
+      - name: Install Trunk
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/trunk.tar.gz" \
+            "https://github.com/trunk-rs/trunk/releases/download/v$TRUNK_VERSION/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$TRUNK_SHA256  $RUNNER_TEMP/trunk.tar.gz" | sha256sum -c -
+          tar -xz -C "$HOME/.cargo/bin" -f "$RUNNER_TEMP/trunk.tar.gz" trunk
+
+      - name: Build and package
+        env:
+          CRAFT_I18N_DIR: ${{ github.workspace }}/craft-i18n
+          CRAFT_I18N_REQUIRED: "1"
+        run: |
+          packaging/web/package.sh
+          cd dist/release
+          sha256sum "photocraft-web-$PHOTOCRAFT_VERSION.zip" | tee "photocraft-web-$PHOTOCRAFT_VERSION.zip.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: photocraft-web-${{ inputs.version }}
+          path: dist/release/photocraft-web-${{ inputs.version }}.zip*
+          if-no-files-found: error
+          compression-level: 0
