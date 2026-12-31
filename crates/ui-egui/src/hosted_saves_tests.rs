@@ -121,6 +121,23 @@ fn an_export_is_no_document_write_and_names_the_page() {
 }
 
 #[test]
+fn an_export_with_warnings_is_only_sent_too() {
+    let (mut app, _) = hosted("art.psd", &file("art.psd"));
+    app.services.export = Some(Box::new(|_, _, _| Ok((vec![0], vec!["Layers were flattened".into()]))));
+    app.replay_save("file.saveACopy", &json!({"path": "copy.png"})).unwrap();
+    assert!(app.ui.status.contains("Shelf") && app.ui.status.contains("flattened"), "{}", app.ui.status);
+}
+
+#[test]
+fn save_a_copy_needs_no_file_system_where_a_page_keeps_the_files() {
+    let (mut app, _) = hosted("art.psd", &file("art.psd"));
+    let without_files = |app: &PhotocraftApp| crate::view_cmds::is_enabled_with_engine(app, "file.saveACopy", || false);
+    assert_eq!(without_files(&app), Some(true));
+    app.services.export_destination = None;
+    assert_eq!(without_files(&app), Some(false));
+}
+
+#[test]
 fn the_export_menu_names_the_page_only_when_one_keeps_the_files() {
     let submenu =
         |app: &PhotocraftApp| menus::menu_rows(app).into_iter().find(|row| row.command.id == "file.export.exportAs").map(|row| row.path[1].clone()).unwrap();
