@@ -625,10 +625,13 @@ fn write_quick_pngs(app: &mut PhotocraftApp, docs: &[Document], paths: impl Into
             app.services.write.as_mut().ok_or("no writer configured")?
         };
         write(&path, &bytes)?;
-        crate::notices::io_warnings(app, &format!("Exported {}", crate::file_open::display_name(&path)), &warnings);
+        let name = crate::file_open::display_name(&path);
+        let what = crate::notices::sent_to_host(app, &name).unwrap_or_else(|| format!("Exported {name}"));
+        crate::notices::io_warnings(app, &what, &warnings);
         exported.push(json!({"path": path, "bytes": bytes.len(), "warnings": warnings}));
     }
-    app.ui.status = format!("Exported {} PNG files", exported.len());
+    app.ui.status =
+        if app.services.export_destination.is_some() { exported_files(app, exported.len()) } else { format!("Exported {} PNG files", exported.len()) };
     app.ui.status_error = false;
     Ok(json!({"files": exported}))
 }
@@ -1617,8 +1620,7 @@ fn export_assets(app: &mut PhotocraftApp, f: &Map<String, Value>, assets: &[Expo
         }
     }
     if folder {
-        let template = "Exported {n} files";
-        app.ui.status = crate::i18n::fmt(tl!(template), &[("n", &exported.len().to_string())]);
+        app.ui.status = exported_files(app, exported.len());
         app.ui.status_error = false;
     }
     Ok(json!({"files": exported}))
@@ -1773,8 +1775,7 @@ fn export_sizes(app: &mut PhotocraftApp, f: &Map<String, Value>, rows: &[ScaleRo
             if cfg!(target_arch = "wasm32") { Publish::Replace } else { Publish::NewOnly },
         )?);
     }
-    let template = "Exported {n} files";
-    app.ui.status = crate::i18n::fmt(tl!(template), &[("n", &exported.len().to_string())]);
+    app.ui.status = exported_files(app, exported.len());
     app.ui.status_error = false;
     Ok(json!({"exported": exported}))
 }
@@ -1794,6 +1795,21 @@ enum Publish {
     /// As the entry of that name in a folder the user picked: a link there is replaced, never written through. Where
     /// no such writer is installed the link is removed just before the ordinary writer runs.
     Entry,
+}
+
+/// The status line after exporting `n` files, naming the application that takes them, if one does.
+fn exported_files(app: &PhotocraftApp, n: usize) -> String {
+    let n = n.to_string();
+    match &app.services.export_destination {
+        Some(host) => {
+            let template = "Sent {n} files to {app}";
+            crate::i18n::fmt(tl!(template), &[("n", &n), ("app", host)])
+        }
+        None => {
+            let template = "Exported {n} files";
+            crate::i18n::fmt(tl!(template), &[("n", &n)])
+        }
+    }
 }
 
 fn write_export_file(
@@ -1822,11 +1838,21 @@ fn write_export_file(
     write(path, &bytes)?;
     // The size the way Image Size and Canvas Size write one: the locale's decimal mark and unit names (#19302).
     let size = craft::ui::runtime::env::Env::of_root(app.ctx()).units().file_size(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-    let template = "Exported {path} ({size})";
-    app.ui.status = crate::i18n::fmt(tl!(template), &[("path", path), ("size", &size)]);
+    app.ui.status = match &app.services.export_destination {
+        // Only handed over: the application says itself where the file is, or that it couldn't be stored.
+        Some(host) => {
+            let template = "Sent {path} ({size}) to {app}";
+            crate::i18n::fmt(tl!(template), &[("path", path), ("size", &size), ("app", host)])
+        }
+        None => {
+            let template = "Exported {path} ({size})";
+            crate::i18n::fmt(tl!(template), &[("path", path), ("size", &size)])
+        }
+    };
     app.ui.status_error = false;
     let template = "Exported {path}";
-    let what = crate::i18n::fmt(tl!(template), &[("path", &crate::file_open::display_name(path))]);
+    let name = crate::file_open::display_name(path);
+    let what = crate::notices::sent_to_host(app, &name).unwrap_or_else(|| crate::i18n::fmt(tl!(template), &[("path", &name)]));
     crate::notices::io_warnings(app, &what, &warnings);
     Ok(json!({"path": path, "bytes": bytes.len(), "warnings": warnings}))
 }
@@ -1916,8 +1942,7 @@ fn export_layers(app: &mut PhotocraftApp, f: &Map<String, Value>, ids: &[LayerId
         }
         exported.push(write_layer_file(app, doc, f, &settings, &source_profile, &path)?);
     }
-    let template = "Exported {n} files";
-    app.ui.status = crate::i18n::fmt(tl!(template), &[("n", &exported.len().to_string())]);
+    app.ui.status = exported_files(app, exported.len());
     app.ui.status_error = false;
     Ok(json!({"files": exported}))
 }
@@ -1938,7 +1963,8 @@ fn write_layer_file(
     let write = app.services.write.as_mut().ok_or("no writer configured")?;
     write(path, &bytes)?;
     let template = "Exported {path}";
-    let what = crate::i18n::fmt(tl!(template), &[("path", &crate::file_open::display_name(path))]);
+    let name = crate::file_open::display_name(path);
+    let what = crate::notices::sent_to_host(app, &name).unwrap_or_else(|| crate::i18n::fmt(tl!(template), &[("path", &name)]));
     crate::notices::io_warnings(app, &what, &warnings);
     Ok(json!({"path": path, "bytes": bytes.len(), "warnings": warnings}))
 }

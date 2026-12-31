@@ -223,6 +223,51 @@ fetches them with `fetch()`, so a Content Security Policy needs them allowed by 
   downloads) are blocked.
 - Don't send `X-Frame-Options: DENY` or a `frame-ancestors` CSP that excludes the embedding page.
 
+## Host mode
+
+A page that keeps the user's files can give PhotoCraft the file to edit and take back what it saves
+and exports, so nothing goes through the browser's file picker or downloads. The messages are those
+of [`craft-web-host`](https://github.com/storytold/craft-libs/tree/main/crates/web-host), the
+contract every Craft app's web build shares, with the `photocraft:` prefix.
+
+Frame the site from **the same origin** with `?host=parent`:
+
+| Query | Meaning |
+|---|---|
+| `host=parent` | Turns host mode on. A parent on another origin is not a host: PhotoCraft then runs as usual, with downloads. |
+| `save=managed` | The host confirms saves. Each save of a document carries an `id`, and the document stays unsaved until the host answers `photocraft:saved` with it. Without this flag a save counts as done once it is handed over. |
+| `hostName=<name>` | What the host is called. File › Export and the status line then say where exports go ("Export to <name>"). |
+
+The messages are plain objects sent with `postMessage`:
+
+| `type` | Direction | Fields |
+|---|---|---|
+| `photocraft:ready` | app → host | `appVersion`, `file: false` (send bytes, not a `File`) |
+| `photocraft:host` | host → app | `version: "1"`, `export: true`. **Needed for exports and copies**: without `export: true` they fail with a message |
+| `photocraft:open` | host → app | `name` with its extension, `bytes` (an `ArrayBuffer`, at most 512 MiB) |
+| `photocraft:save` | app → host | `name`, `bytes`, `id?`, `saveAs`, `export` |
+| `photocraft:saved` | host → app | `id` |
+| `photocraft:dirty` | app → host | `dirty`: whether any open document has unsaved changes |
+| `photocraft:failed` | app → host | `error`, and `id` when it is about a save the host hasn't answered |
+
+What a `photocraft:save` means:
+
+- `saveAs: false, export: false`: store it over the file the host opened.
+- `saveAs: true`: a new file, which becomes the document's file. File › Save As sends it, and so does
+  File › Save when the format has to change (layers added to a JPEG are saved as a PSD). Later saves
+  carry the new name.
+- `export: true`: a copy beside the document, which keeps its own file and its unsaved changes.
+  Every export command, Save a Copy, exported presets, and a document that the host did not open.
+  Several layers, artboards or sizes send one message each.
+
+A host that couldn't store a save stays silent. After 30 seconds, plus the time a large file takes,
+PhotoCraft tells the user that the changes are still unsaved; a later answer still counts.
+
+The host's page can also call `window.photocraft` in the frame: `execute("file.save", {})` runs a
+command as its menu item does, `uiInspect()` lists the open documents with `title` and `dirty`, and
+`request("ui.state", {})` names in `dialog` the question a save waits for (JPEG or TIFF options), or
+gives `null`. Each returns a promise.
+
 ## Renderer selection and fallback flags
 
 PhotoCraft renders with wgpu. It uses **WebGPU** when the browser has it and falls back to

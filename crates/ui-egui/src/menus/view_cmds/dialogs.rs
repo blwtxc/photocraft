@@ -3099,9 +3099,10 @@ pub(crate) fn write_copy_with(app: &mut PhotocraftApp, doc: &photocraft_doc::Doc
         st.copied_to(path, doc.canvas_state);
     }
     let template = "Saved a copy as {path}";
-    app.ui.status = crate::i18n::fmt(tl!(template), &[("path", path)]);
+    app.ui.status = crate::notices::sent_to_host(app, path).unwrap_or_else(|| crate::i18n::fmt(tl!(template), &[("path", path)]));
     app.ui.status_error = false;
-    let what = crate::i18n::fmt(tl!(template), &[("path", &crate::file_open::display_name(path))]);
+    let name = crate::file_open::display_name(path);
+    let what = crate::notices::sent_to_host(app, &name).unwrap_or_else(|| crate::i18n::fmt(tl!(template), &[("path", &name)]));
     crate::notices::io_warnings(app, &what, &warnings);
     Ok(json!({"path": path, "warnings": warnings}))
 }
@@ -3121,7 +3122,7 @@ fn export_contents(app: &mut PhotocraftApp, params: &Value) -> Result<Value, Str
         let write = app.services.write.as_mut().ok_or("no writer configured")?;
         write(&path, &bytes)?;
         let template = "Exported contents to {path}";
-        app.ui.status = crate::i18n::fmt(tl!(template), &[("path", &path)]);
+        app.ui.status = crate::notices::sent_to_host(app, &path).unwrap_or_else(|| crate::i18n::fmt(tl!(template), &[("path", &path)]));
         app.ui.status_error = false;
         Ok(json!({"path": path, "fileName": name, "bytes": bytes.len()}))
     })

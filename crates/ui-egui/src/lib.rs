@@ -303,10 +303,10 @@ pub(crate) use services::saved_revision_after_write;
 pub use services::{
     AdoptAutosaveFn, AppendTextFn, AutomationAuthorizeFn, AutomationCommandFn, AutomationLocateFn, AutomationOpenPcraftFn, AutomationReadFn,
     AutomationServices, AutomationWriteFn, AutosaveFn, AutosaveResultsFn, CapsLockFn, ClipboardGetFn, ClipboardGetSvgFn, ClipboardSetFn, ClipboardUnreadableFn,
-    CommandDownFn, CursorPosFn, DiscardAutosaveFn, ExportFn, ExportSettings, ExternalSvgEditor, ExternalSvgSession, ExternalVectorSave, ExternalVectorSource,
-    FileStamp, FileStampFn, FormatChoices, ImportFn, Inbox, LoadTextFn, OpenExternalSvgFn, OpenUrlFn, OsEventsFn, PenBarrelFn, PenEndFn, PhotoshopShortcutsFn,
-    PlaceInbox, PrimaryDownFn, RecoverFn, Recoverable, RightButtonDownFn, SameFileFn, SaveFileFn, SaveTextFn, SaveWindowFn, Services, SystemThemeFn,
-    TabletPollFn, TrashFn, TypeClipboard, WindowFrameFn, WriteFn,
+    CommandDownFn, CursorPosFn, DiscardAutosaveFn, DocumentWrite, DocumentWriteKind, ExportFn, ExportSettings, ExternalSvgEditor, ExternalSvgSession,
+    ExternalVectorSave, ExternalVectorSource, FileStamp, FileStampFn, FormatChoices, ImportFn, Inbox, LoadTextFn, OpenExternalSvgFn, OpenFailedFn, OpenUrlFn,
+    OsEventsFn, PenBarrelFn, PenEndFn, PhotoshopShortcutsFn, PlaceInbox, PrimaryDownFn, RecoverFn, Recoverable, RightButtonDownFn, SameFileFn, SaveFileFn,
+    SaveTextFn, SaveWindowFn, Services, SystemThemeFn, TabletPollFn, TrashFn, TypeClipboard, WindowFrameFn, WriteDocumentFn, WriteFn,
 };
 pub use services::{AutomationImportFn, AutomationReadResult, AutomationSaveFn};
 pub(crate) use services::{opaque_layer, saves_flat_in_place};
@@ -966,6 +966,11 @@ pub struct PhotocraftApp {
     pub(crate) allow_close: bool,
     /// The craft framework's host and the framework dialogs open in it (`app/framework.rs`).
     pub(crate) framework: app::framework::Framework,
+    /// The save under way was asked for with File › Save As, not File › Save ([`services::DocumentWriteKind`]).
+    pub(crate) save_as_asked: bool,
+    /// Documents written through a writer that answers later and hasn't yet ([`Services::write_answered`]): a close
+    /// that saves them waits instead of asking again.
+    pub(crate) unanswered_saves: Vec<photocraft_doc::DocId>,
     /// The file dialog in progress (see `file_dialog`).
     pub(crate) file_dialog: Option<file_dialog::Pending>,
     /// What the last TIFF Options answer chose; it outlives a prompt.
@@ -1526,6 +1531,9 @@ mod content_credentials_save_tests;
 mod psd_open_tests;
 #[cfg(test)]
 mod save_identity_tests;
+
+#[cfg(test)]
+mod hosted_saves_tests;
 
 #[cfg(test)]
 mod move_shift_click_tests;

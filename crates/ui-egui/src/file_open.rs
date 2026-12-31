@@ -543,6 +543,9 @@ impl PhotocraftApp {
         log::warn!("{msg}");
         self.ui.status = msg.clone();
         self.ui.status_error = true;
+        if let Some(told) = self.services.open_failed.as_mut() {
+            told(source, &msg);
+        }
         if let Some(order) = order
             && crate::jobs_ui::note_batch_failure(self, order, msg.clone())
         {

@@ -29,7 +29,7 @@ pub(crate) use dialogs::{
     write_copy_with,
 };
 #[cfg(test)]
-use dispatch::is_enabled_with_engine;
+pub(crate) use dispatch::is_enabled_with_engine;
 pub use dispatch::{active_path_targeted, handles, leave_full_screen_without_document, needs_document, nothing_to_correct, opentype_dashed, show_dashed};
 pub(crate) use dispatch::{choose_pixel_aspect, opentype_deferral, opentype_greyed_by_pixel_layer};
 pub(crate) use options::{DocumentShow, PerDocShow};

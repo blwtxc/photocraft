@@ -607,9 +607,9 @@ pub(crate) fn writes(app: &mut PhotocraftApp, doc: DocId, copy: bool) {
 }
 
 /// Whether the save that just ended saved `doc`: nothing is left unsaved, or the platform can't confirm the write and
-/// it was not only a copy.
+/// it was not only a copy. A platform that answers later ([`crate::Services::write_answered`]) hasn't saved it yet.
 fn is_saved(app: &PhotocraftApp, doc: DocId) -> bool {
-    let unconfirmed = app.services.write_unconfirmed && app.discard.as_ref().is_none_or(|prompt| !prompt.copy);
+    let unconfirmed = app.services.write_unconfirmed && !app.services.write_answered && app.discard.as_ref().is_none_or(|prompt| !prompt.copy);
     index_of(app, doc).is_some_and(|i| unconfirmed || !app.session.documents()[i].is_dirty())
 }
 
@@ -682,6 +682,10 @@ pub(crate) fn take(app: &mut PhotocraftApp, ctx: &egui::Context) {
     close_stale_question(app, ctx);
     let Some(p) = &app.discard else { return };
     let Some(&doc) = p.docs.first() else { return };
+    // Its Save is on the way: `confirm_saved` moves on, `save_not_confirmed` brings the question back.
+    if app.unanswered_saves.contains(&doc) && index_of(app, doc).is_some() && !app.framework.dialogs.is_open::<HostedUnsavedChangesDialog>() {
+        return;
+    }
     let scope = scope_of(&p.id);
     let Some(name) = index_of(app, doc).map(|i| app.session.documents()[i].doc.name.clone()) else {
         // Closed by something else while the prompt was up: nothing left to ask about.
